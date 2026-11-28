@@ -35,6 +35,24 @@ class WiniksPrintService : PrintService() {
         const val KEY_CASH_DRAWER = "pref_cash_drawer"
         const val KEY_SCALE = "pref_width_scale" // 80 to 110
         const val KEY_DISCONNECT_DELAY = "pref_disconnect_delay"
+
+        fun getAppPrefs(context: android.content.Context): android.content.SharedPreferences {
+            val prefs = context.getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+            if (prefs.getString(KEY_MAC, "").isNullOrBlank()) {
+                val oldPrefs = context.getSharedPreferences("winiks_print_prefs", MODE_PRIVATE)
+                val oldMac = oldPrefs.getString(KEY_MAC, "") ?: ""
+                if (oldMac.isNotBlank()) {
+                    val oldName = oldPrefs.getString(KEY_NAME, "") ?: ""
+                    val oldSize = oldPrefs.getString(KEY_SIZE, "80") ?: "80"
+                    prefs.edit()
+                        .putString(KEY_MAC, oldMac)
+                        .putString(KEY_NAME, oldName)
+                        .putString(KEY_SIZE, oldSize)
+                        .apply()
+                }
+            }
+            return prefs
+        }
     }
 
     override fun onConnected() {
@@ -49,6 +67,8 @@ class WiniksPrintService : PrintService() {
 
     override fun onCreatePrinterDiscoverySession(): PrinterDiscoverySession {
         return object : PrinterDiscoverySession() {
+            private var isDestroyed = false
+
             private fun buildPrinterInfo(printerId: PrinterId, displayName: String, paperSize: String): PrinterInfo {
                 val is80mm = paperSize != "58"
                 return PrinterInfo.Builder(
@@ -56,15 +76,22 @@ class WiniksPrintService : PrintService() {
                     displayName,
                     PrinterInfo.STATUS_IDLE
                 )
+                    .setIconResourceId(R.drawable.ic_launcher)
                     .setDescription("WINIKS Enterprise Direct Bluetooth Thermal Driver")
                     .setCapabilities(
                         PrinterCapabilitiesInfo.Builder(printerId)
                             .addMediaSize(PrintAttributes.MediaSize("ROLL_80MM", "80mm Roll (Thermal)", 3150, 11811), is80mm)
                             .addMediaSize(PrintAttributes.MediaSize("ROLL_58MM", "58mm Roll (Thermal)", 2283, 11811), !is80mm)
                             .addMediaSize(PrintAttributes.MediaSize.ISO_A4, false)
-                            .addResolution(PrintAttributes.Resolution("203DPI", "203 dpi", 203, 203), true)
-                            .setColorModes(PrintAttributes.COLOR_MODE_MONOCHROME, PrintAttributes.COLOR_MODE_MONOCHROME)
-                            .setMinMargins(PrintAttributes.Margins(0, 0, 0, 0))
+                            .addMediaSize(PrintAttributes.MediaSize.ISO_A5, false)
+                            .addMediaSize(PrintAttributes.MediaSize.NA_LETTER, false)
+                            .addResolution(PrintAttributes.Resolution("203DPI", "203 dpi (Thermal)", 203, 203), true)
+                            .addResolution(PrintAttributes.Resolution("300DPI", "300 dpi (Standard)", 300, 300), false)
+                            .setColorModes(
+                                PrintAttributes.COLOR_MODE_COLOR or PrintAttributes.COLOR_MODE_MONOCHROME,
+                                PrintAttributes.COLOR_MODE_MONOCHROME
+                            )
+                            .setMinMargins(PrintAttributes.Margins.NO_MARGINS)
                             .build()
                     )
                     .build()
@@ -72,7 +99,7 @@ class WiniksPrintService : PrintService() {
 
             @SuppressLint("MissingPermission")
             private fun getDiscoveredPrinters(): List<PrinterInfo> {
-                val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+                val prefs = getAppPrefs(this@WiniksPrintService)
                 val prefName = prefs.getString(KEY_NAME, "WINIKS Thermal POS") ?: "WINIKS Thermal POS"
                 val prefMac = prefs.getString(KEY_MAC, "") ?: ""
                 val paperSize = prefs.getString(KEY_SIZE, "80") ?: "80"
@@ -111,21 +138,44 @@ class WiniksPrintService : PrintService() {
             }
 
             override fun onStartPrinterDiscovery(priorityList: MutableList<PrinterId>) {
-                addPrinters(getDiscoveredPrinters())
+                if (!isDestroyed) {
+                    addPrinters(getDiscoveredPrinters())
+                }
             }
 
             override fun onStopPrinterDiscovery() {}
 
             override fun onValidatePrinters(printerIds: MutableList<PrinterId>) {
-                addPrinters(getDiscoveredPrinters())
+                if (!isDestroyed) {
+                    val discovered = getDiscoveredPrinters().toMutableList()
+                    val prefs = getAppPrefs(this@WiniksPrintService)
+                    val paperSize = prefs.getString(KEY_SIZE, "80") ?: "80"
+                    for (pId in printerIds) {
+                        if (discovered.none { it.id == pId }) {
+                            discovered.add(buildPrinterInfo(pId, "WINIKS Thermal POS", paperSize))
+                        }
+                    }
+                    addPrinters(discovered)
+                }
             }
 
             override fun onStartPrinterStateTracking(printerId: PrinterId) {
-                addPrinters(getDiscoveredPrinters())
+                if (!isDestroyed) {
+                    val discovered = getDiscoveredPrinters().toMutableList()
+                    val prefs = getAppPrefs(this@WiniksPrintService)
+                    val paperSize = prefs.getString(KEY_SIZE, "80") ?: "80"
+                    if (discovered.none { it.id == printerId }) {
+                        discovered.add(buildPrinterInfo(printerId, "WINIKS Thermal POS", paperSize))
+                    }
+                    addPrinters(discovered)
+                }
             }
 
             override fun onStopPrinterStateTracking(printerId: PrinterId) {}
-            override fun onDestroy() {}
+
+            override fun onDestroy() {
+                isDestroyed = true
+            }
         }
     }
 
@@ -155,9 +205,13 @@ class WiniksPrintService : PrintService() {
             return
         }
 
+        Handler(Looper.getMainLooper()).post {
+            Toast.makeText(applicationContext, "WINIKS: पावती प्रिंट होत आहे...", Toast.LENGTH_SHORT).show()
+        }
+
         Thread {
             try {
-                val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+                val prefs = getAppPrefs(this)
                 var mac = prefs.getString(KEY_MAC, "") ?: ""
                 val paperSize = prefs.getString(KEY_SIZE, "80") ?: "80"
                 val autoCut = prefs.getBoolean(KEY_AUTO_CUT, true)
@@ -199,6 +253,7 @@ class WiniksPrintService : PrintService() {
                         try {
                             printJob.fail("No Bluetooth printer selected. Please open WINIKS POS Print to select printer.")
                         } catch (_: Exception) {}
+                        Toast.makeText(applicationContext, "WINIKS: कृपया ॲप उघडून प्रिंटर निवडा", Toast.LENGTH_LONG).show()
                     }
                     return@Thread
                 }
@@ -290,12 +345,13 @@ class WiniksPrintService : PrintService() {
                             Log.e(TAG, "Error completing print job", e)
                         }
                         Log.i(TAG, "Print job completed successfully")
+                        Toast.makeText(applicationContext, "✅ WINIKS: पावती यशस्वीरीत्या प्रिंट झाली!", Toast.LENGTH_SHORT).show()
                     } else {
                         val err = "Bluetooth transmission failed. Ensure printer is ON and paired."
                         try {
                             printJob.fail(err)
                         } catch (_: Exception) {}
-                        Toast.makeText(applicationContext, "WINIKS Print: $err", Toast.LENGTH_LONG).show()
+                        Toast.makeText(applicationContext, "❌ WINIKS: प्रिंटर कनेक्ट होऊ शकला नाही. प्रिंटर चालू आहे का तपासा.", Toast.LENGTH_LONG).show()
                     }
                 }
 
@@ -306,7 +362,7 @@ class WiniksPrintService : PrintService() {
                     try {
                         printJob.fail(errMsg)
                     } catch (_: Exception) {}
-                    Toast.makeText(applicationContext, "WINIKS Print Error: $errMsg", Toast.LENGTH_LONG).show()
+                    Toast.makeText(applicationContext, "WINIKS त्रुटी: $errMsg", Toast.LENGTH_LONG).show()
                 }
             }
         }.start()

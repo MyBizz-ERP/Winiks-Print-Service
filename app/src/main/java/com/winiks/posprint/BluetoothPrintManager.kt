@@ -46,28 +46,40 @@ object BluetoothPrintManager {
             // Cancel discovery before connecting as active scanning degrades RFCOMM throughput
             try { adapter.cancelDiscovery() } catch (_: Exception) {}
 
-            // Strategy 1: Insecure RFCOMM (standard POS printer compatibility)
             var connectedSocket: BluetoothSocket? = null
+
+            // Strategy 1: Insecure RFCOMM (standard POS printer compatibility)
             try {
                 val s = device.createInsecureRfcommSocketToServiceRecord(SPP_UUID)
                 s.connect()
                 connectedSocket = s
+                Log.i(TAG, "Connected via Strategy 1 (Insecure RFCOMM)")
             } catch (e1: Exception) {
-                Log.w(TAG, "Insecure RFCOMM failed (${e1.message}), trying secure RFCOMM...")
+                Log.w(TAG, "Insecure RFCOMM failed (${e1.message}), closing and trying secure RFCOMM...")
+            }
+
+            // Strategy 2: Secure RFCOMM if Strategy 1 failed
+            if (connectedSocket == null) {
                 try {
                     val s = device.createRfcommSocketToServiceRecord(SPP_UUID)
                     s.connect()
                     connectedSocket = s
+                    Log.i(TAG, "Connected via Strategy 2 (Secure RFCOMM)")
                 } catch (e2: Exception) {
-                    Log.w(TAG, "Secure RFCOMM failed (${e2.message}), trying reflection channel 1...")
-                    try {
-                        val m = device.javaClass.getMethod("createRfcommSocket", Int::class.javaPrimitiveType)
-                        val s = m.invoke(device, 1) as? BluetoothSocket
-                        s?.connect()
-                        connectedSocket = s
-                    } catch (e3: Exception) {
-                        Log.e(TAG, "All RFCOMM connection strategies failed", e3)
-                    }
+                    Log.w(TAG, "Secure RFCOMM failed (${e2.message}), closing and trying reflection channel 1...")
+                }
+            }
+
+            // Strategy 3: Reflection on channel 1 (standard SPP channel fallback)
+            if (connectedSocket == null) {
+                try {
+                    val m = device.javaClass.getMethod("createRfcommSocket", Int::class.javaPrimitiveType)
+                    val s = m.invoke(device, 1) as? BluetoothSocket
+                    s?.connect()
+                    connectedSocket = s
+                    Log.i(TAG, "Connected via Strategy 3 (Reflection Channel 1)")
+                } catch (e3: Exception) {
+                    Log.e(TAG, "All RFCOMM connection strategies failed", e3)
                 }
             }
 

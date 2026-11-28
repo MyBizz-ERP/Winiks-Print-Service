@@ -39,7 +39,7 @@ class MainActivity : AppCompatActivity() {
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
-        prefs = getSharedPreferences(WiniksPrintService.PREFS_NAME, MODE_PRIVATE)
+        prefs = WiniksPrintService.getAppPrefs(this)
 
         checkPermissions()
         loadPreferences()
@@ -156,6 +156,19 @@ class MainActivity : AppCompatActivity() {
             }
             if (missing.isNotEmpty()) {
                 ActivityCompat.requestPermissions(this, missing.toTypedArray(), REQ_BT_PERMS)
+            }
+        }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQ_BT_PERMS) {
+            val allGranted = grantResults.isNotEmpty() && grantResults.all { it == PackageManager.PERMISSION_GRANTED }
+            if (allGranted) {
+                Toast.makeText(this, "✅ ब्लूटूथ परवानगी मंजूर झाली!", Toast.LENGTH_SHORT).show()
+                loadPreferences()
+            } else {
+                Toast.makeText(this, "⚠️ प्रिंट करण्यासाठी ब्लूटूथ परवानगी आवश्यक आहे. कृपया सेटिंग्जमध्ये जाऊन परवानगी द्या.", Toast.LENGTH_LONG).show()
             }
         }
     }
