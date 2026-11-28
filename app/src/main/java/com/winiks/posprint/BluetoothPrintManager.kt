@@ -51,9 +51,14 @@ object BluetoothPrintManager {
             // Strategy 1: Insecure RFCOMM (standard POS printer compatibility)
             try {
                 val s = device.createInsecureRfcommSocketToServiceRecord(SPP_UUID)
-                s.connect()
-                connectedSocket = s
-                Log.i(TAG, "Connected via Strategy 1 (Insecure RFCOMM)")
+                try {
+                    s.connect()
+                    connectedSocket = s
+                    Log.i(TAG, "Connected via Strategy 1 (Insecure RFCOMM)")
+                } catch (e1: Exception) {
+                    try { s.close() } catch (_: Exception) {}
+                    throw e1
+                }
             } catch (e1: Exception) {
                 Log.w(TAG, "Insecure RFCOMM failed (${e1.message}), closing and trying secure RFCOMM...")
             }
@@ -62,9 +67,14 @@ object BluetoothPrintManager {
             if (connectedSocket == null) {
                 try {
                     val s = device.createRfcommSocketToServiceRecord(SPP_UUID)
-                    s.connect()
-                    connectedSocket = s
-                    Log.i(TAG, "Connected via Strategy 2 (Secure RFCOMM)")
+                    try {
+                        s.connect()
+                        connectedSocket = s
+                        Log.i(TAG, "Connected via Strategy 2 (Secure RFCOMM)")
+                    } catch (e2: Exception) {
+                        try { s.close() } catch (_: Exception) {}
+                        throw e2
+                    }
                 } catch (e2: Exception) {
                     Log.w(TAG, "Secure RFCOMM failed (${e2.message}), closing and trying reflection channel 1...")
                 }
@@ -75,9 +85,16 @@ object BluetoothPrintManager {
                 try {
                     val m = device.javaClass.getMethod("createRfcommSocket", Int::class.javaPrimitiveType)
                     val s = m.invoke(device, 1) as? BluetoothSocket
-                    s?.connect()
-                    connectedSocket = s
-                    Log.i(TAG, "Connected via Strategy 3 (Reflection Channel 1)")
+                    if (s != null) {
+                        try {
+                            s.connect()
+                            connectedSocket = s
+                            Log.i(TAG, "Connected via Strategy 3 (Reflection Channel 1)")
+                        } catch (e3: Exception) {
+                            try { s.close() } catch (_: Exception) {}
+                            throw e3
+                        }
+                    }
                 } catch (e3: Exception) {
                     Log.e(TAG, "All RFCOMM connection strategies failed", e3)
                 }

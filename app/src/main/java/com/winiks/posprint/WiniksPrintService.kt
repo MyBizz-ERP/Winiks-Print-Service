@@ -205,6 +205,29 @@ class WiniksPrintService : PrintService() {
             return
         }
 
+        // 2. MUST obtain PrintDocument and ParcelFileDescriptor on MAIN THREAD (Android SDK constraint)
+        val doc = printJob.document
+        if (doc == null) {
+            Log.e(TAG, "PrintDocument is null on main thread")
+            try { printJob.fail("Print document is null") } catch (_: Exception) {}
+            return
+        }
+
+        val dataPfd = doc.data
+        if (dataPfd == null) {
+            Log.e(TAG, "PrintDocument data descriptor is null on main thread")
+            try { printJob.fail("Document data descriptor is null") } catch (_: Exception) {}
+            return
+        }
+
+        // Duplicate ParcelFileDescriptor so background thread gets an independent, unclosed descriptor
+        val dupPfd = try {
+            dataPfd.dup()
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not duplicate ParcelFileDescriptor, using original", e)
+            dataPfd
+        }
+
         Handler(Looper.getMainLooper()).post {
             Toast.makeText(applicationContext, "WINIKS: पावती प्रिंट होत आहे...", Toast.LENGTH_SHORT).show()
         }
@@ -258,17 +281,6 @@ class WiniksPrintService : PrintService() {
                     return@Thread
                 }
 
-                val doc = printJob.document
-                val data = doc?.data ?: run {
-                    Log.e(TAG, "Document data descriptor is null")
-                    Handler(Looper.getMainLooper()).post {
-                        try {
-                            printJob.fail("Document data is null")
-                        } catch (_: Exception) {}
-                    }
-                    return@Thread
-                }
-
                 val targetWidthDots = if (paperSize == "58") 384 else 576
                 val finalWidthDots = (targetWidthDots * (scalePercent / 100.0)).toInt()
 
@@ -280,9 +292,9 @@ class WiniksPrintService : PrintService() {
                 }
 
                 // 2. Stream incoming pipe to a seekable temporary cache file (Mandatory for Android PdfRenderer)
-                val tempFile = File(cacheDir, "job_${System.currentTimeMillis()}.pdf")
+                val tempFile = File.createTempFile("winiks_job_", ".pdf", cacheDir)
                 try {
-                    ParcelFileDescriptor.AutoCloseInputStream(data).use { input ->
+                    ParcelFileDescriptor.AutoCloseInputStream(dupPfd).use { input ->
                         FileOutputStream(tempFile).use { output ->
                             input.copyTo(output)
                         }
@@ -302,7 +314,7 @@ class WiniksPrintService : PrintService() {
                     for (pageIndex in 0 until pdfRenderer.pageCount) {
                         val page = pdfRenderer.openPage(pageIndex)
                         val aspectRatio = page.height.toFloat() / page.width.toFloat()
-                        val renderHeight = (finalWidthDots * aspectRatio).toInt()
+                        val renderHeight = (finalWidthDots * aspectRatio).toInt().coerceAtLeast(1)
 
                         val bitmap = Bitmap.createBitmap(finalWidthDots, renderHeight, Bitmap.Config.ARGB_8888)
                         val canvas = Canvas(bitmap)
