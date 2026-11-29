@@ -71,6 +71,25 @@ class WiniksPrintService : PrintService() {
 
             private fun buildPrinterInfo(printerId: PrinterId, displayName: String, paperSize: String): PrinterInfo {
                 val is80mm = paperSize != "58"
+                val capBuilder = PrinterCapabilitiesInfo.Builder(printerId)
+
+                // Strictly provide only Thermal Roll media sizes so Chrome never defaults to A4/Letter!
+                if (is80mm) {
+                    capBuilder.addMediaSize(PrintAttributes.MediaSize("ROLL_80MM", "80mm Roll (Thermal)", 3150, 11811), true)
+                    capBuilder.addMediaSize(PrintAttributes.MediaSize("ROLL_58MM", "58mm Roll (Thermal)", 2283, 11811), false)
+                } else {
+                    capBuilder.addMediaSize(PrintAttributes.MediaSize("ROLL_58MM", "58mm Roll (Thermal)", 2283, 11811), true)
+                    capBuilder.addMediaSize(PrintAttributes.MediaSize("ROLL_80MM", "80mm Roll (Thermal)", 3150, 11811), false)
+                }
+
+                capBuilder.addResolution(PrintAttributes.Resolution("203DPI", "203 dpi (Thermal)", 203, 203), true)
+                capBuilder.addResolution(PrintAttributes.Resolution("300DPI", "300 dpi (Standard)", 300, 300), false)
+                capBuilder.setColorModes(
+                    PrintAttributes.COLOR_MODE_COLOR or PrintAttributes.COLOR_MODE_MONOCHROME,
+                    PrintAttributes.COLOR_MODE_MONOCHROME
+                )
+                capBuilder.setMinMargins(PrintAttributes.Margins.NO_MARGINS)
+
                 return PrinterInfo.Builder(
                     printerId,
                     displayName,
@@ -78,22 +97,7 @@ class WiniksPrintService : PrintService() {
                 )
                     .setIconResourceId(R.drawable.ic_launcher)
                     .setDescription("WINIKS Enterprise Direct Bluetooth Thermal Driver")
-                    .setCapabilities(
-                        PrinterCapabilitiesInfo.Builder(printerId)
-                            .addMediaSize(PrintAttributes.MediaSize("ROLL_80MM", "80mm Roll (Thermal)", 3150, 11811), is80mm)
-                            .addMediaSize(PrintAttributes.MediaSize("ROLL_58MM", "58mm Roll (Thermal)", 2283, 11811), !is80mm)
-                            .addMediaSize(PrintAttributes.MediaSize.ISO_A4, false)
-                            .addMediaSize(PrintAttributes.MediaSize.ISO_A5, false)
-                            .addMediaSize(PrintAttributes.MediaSize.NA_LETTER, false)
-                            .addResolution(PrintAttributes.Resolution("203DPI", "203 dpi (Thermal)", 203, 203), true)
-                            .addResolution(PrintAttributes.Resolution("300DPI", "300 dpi (Standard)", 300, 300), false)
-                            .setColorModes(
-                                PrintAttributes.COLOR_MODE_COLOR or PrintAttributes.COLOR_MODE_MONOCHROME,
-                                PrintAttributes.COLOR_MODE_MONOCHROME
-                            )
-                            .setMinMargins(PrintAttributes.Margins.NO_MARGINS)
-                            .build()
-                    )
+                    .setCapabilities(capBuilder.build())
                     .build()
             }
 
