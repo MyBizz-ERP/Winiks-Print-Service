@@ -103,18 +103,16 @@ object BluetoothPrintManager {
             socket = connectedSocket ?: return false
             outputStream = socket.outputStream
 
-            // Safe 512-byte chunk streaming to prevent printer buffer overflow
-            val chunkSize = 512
+            // High-throughput 2048-byte chunk streaming without artificial motor pauses
+            // Keeps printer hardware receive buffer saturated for smooth, continuous, uninterrupted roll
+            val chunkSize = 2048
             var offset = 0
             while (offset < data.size) {
                 val length = (data.size - offset).coerceAtMost(chunkSize)
                 outputStream.write(data, offset, length)
-                outputStream.flush()
                 offset += length
-                if (offset < data.size) {
-                    Thread.sleep(15) // Micro-pause for hardware printhead
-                }
             }
+            outputStream.flush()
 
             // Brief hold to allow printer buffer to complete burning
             if (disconnectDelayMs > 0) {
