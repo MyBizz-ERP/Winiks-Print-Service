@@ -24,6 +24,48 @@ object EscPosHelper {
     }
 
     /**
+     * Automatically trims trailing pure white rows from rendered receipt bitmap.
+     * Prevents wasting 10-20 cm of blank thermal roll paper caused by Android PrintSpooler
+     * fixed 300mm page height.
+     */
+    fun trimTrailingWhiteRows(bitmap: Bitmap, threshold: Int = 240, extraBottomPaddingPx: Int = 24): Bitmap {
+        val width = bitmap.width
+        val height = bitmap.height
+        val pixels = IntArray(width)
+
+        var lastContentY = 0
+        // Scan from bottom row upwards to find last row with printed content
+        for (y in height - 1 downTo 0) {
+            bitmap.getPixels(pixels, 0, width, 0, y, width, 1)
+            var rowHasContent = false
+            for (x in 0 until width) {
+                val pixel = pixels[x]
+                val a = (pixel shr 24) and 0xFF
+                if (a >= 128) {
+                    val r = (pixel shr 16) and 0xFF
+                    val g = (pixel shr 8) and 0xFF
+                    val b = pixel and 0xFF
+                    val luminance = (r * 0.299 + g * 0.587 + b * 0.114).toInt()
+                    if (luminance < threshold) {
+                        rowHasContent = true
+                        break
+                    }
+                }
+            }
+            if (rowHasContent) {
+                lastContentY = y
+                break
+            }
+        }
+
+        val croppedHeight = (lastContentY + 1 + extraBottomPaddingPx).coerceAtMost(height)
+        if (croppedHeight < height && croppedHeight > 50) {
+            return Bitmap.createBitmap(bitmap, 0, 0, width, croppedHeight)
+        }
+        return bitmap
+    }
+
+    /**
      * Converts any Android Bitmap into monochrome 1-bit ESC/POS Raster Bit Image (GS v 0).
      * Slices the bitmap into micro-strips (max 128 vertical dots) to ensure 100% compatibility
      * with low-cost thermal POS printer hardware buffers and prevent RFCOMM Bluetooth drops.

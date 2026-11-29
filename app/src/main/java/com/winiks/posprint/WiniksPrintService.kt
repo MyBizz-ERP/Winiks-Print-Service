@@ -322,8 +322,14 @@ class WiniksPrintService : PrintService() {
                         page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
                         page.close()
 
-                        val rasterBytes = EscPosHelper.bitmapToEscPosRaster(bitmap, finalWidthDots)
+                        // Automatically trim empty trailing white space to save thermal paper
+                        val trimmedBitmap = EscPosHelper.trimTrailingWhiteRows(bitmap)
+                        val rasterBytes = EscPosHelper.bitmapToEscPosRaster(trimmedBitmap, finalWidthDots)
                         combinedPayload.write(rasterBytes)
+
+                        if (trimmedBitmap != bitmap) {
+                            trimmedBitmap.recycle()
+                        }
                         bitmap.recycle()
                     }
 
